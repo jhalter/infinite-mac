@@ -110,12 +110,17 @@ export function runDefFromUrl(urlString: string): RunDef | undefined {
 
     // LOCAL PATCH: this deployment serves exactly one thing — the Hotline
     // demo — so the bare origin IS the demo: "/" is the chromeless embed run
-    // of the golden Mac OS 8.1 image with Hotline networking.
+    // of the golden Mac OS 8.1 image with Hotline networking. "name" (the
+    // Hotline user name the visitor chose) carries over.
     if (url.pathname === "/") {
+        const name = url.searchParams.get("name");
         url = new URL(
             "/embed?disk=Mac%20OS%208.1&hotline=true&infinite_hd=true&saved_hd=true",
             url
         );
+        if (name) {
+            url.searchParams.set("name", name);
+        }
     }
 
     const {searchParams, pathname} = url;
@@ -235,7 +240,9 @@ export function runDefFromUrl(urlString: string): RunDef | undefined {
     } else if (searchParams.get("broadcast_channel_ethernet") === "true") {
         ethernetProvider = new BroadcastChannelEthernetProvider();
     } else if (searchParams.get("hotline") === "true") {
-        ethernetProvider = new HotlineEthernetProvider();
+        ethernetProvider = new HotlineEthernetProvider(
+            searchParams.get("name")
+        );
     }
 
     let customDate;
@@ -374,6 +381,10 @@ export function runDefToUrl(runDef: RunDef, toEmbed: boolean = false): string {
         url.searchParams.set("broadcast_channel_ethernet", "true");
     } else if (ethernetProvider instanceof HotlineEthernetProvider) {
         url.searchParams.set("hotline", "true");
+        const userName = ethernetProvider.userName();
+        if (userName) {
+            url.searchParams.set("name", userName);
+        }
     }
     if (runDef.flags.customDate) {
         url.searchParams.set("date", toDateString(runDef.flags.customDate));

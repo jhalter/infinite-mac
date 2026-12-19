@@ -13,6 +13,7 @@ import {
     create_eth_encoder_buf,
     handle_fake_networking,
 } from "./fake_network.js";
+import {createUserNameRewriter} from "./hotline-user-name.mjs";
 
 export const ROUTER_IP = [192, 168, 86, 1];
 export const GUEST_IP = [192, 168, 86, 100];
@@ -33,8 +34,10 @@ export const DNS_POOL_PREFIX = [192, 168, 88];
  * @param {string} options.bridgeUrl - WebSocket-to-TCP bridge base URL (the stack appends
  *        ?host=&port= per connection).
  * @param {(msg: string) => void} [options.log]
+ * @param {string} [options.userName] - sanitized name to log in to Hotline servers with, in
+ *        place of the one in the emulated client's preferences.
  */
-export function createTcpBridgeNetwork({sendToGuest, bridgeUrl, log = () => {}}) {
+export function createTcpBridgeNetwork({sendToGuest, bridgeUrl, log = () => {}, userName}) {
     // Dynamic DNS: hostname <-> assigned fake IP (dotted string).
     const hostToIp = new Map();
     const ipToHost = new Map();
@@ -94,9 +97,14 @@ export function createTcpBridgeNetwork({sendToGuest, bridgeUrl, log = () => {}})
         ws.onmessage = (event) => conn.write(new Uint8Array(event.data));
         ws.onclose = () => conn.close();
         ws.onerror = () => conn.close();
+        const sendToBridge = (chunk) => {
+            if (ws.readyState === WebSocket.CONNECTING) pending.push(chunk);
+            else if (ws.readyState === WebSocket.OPEN) ws.send(chunk);
+        };
+        // The rewriter acts only on Hotline sessions and passes everything else through.
+        const rewrite = userName ? createUserNameRewriter(userName) : (chunk) => [chunk];
         conn.on("data", (data) => {
-            if (ws.readyState === WebSocket.CONNECTING) pending.push(data.slice());
-            else if (ws.readyState === WebSocket.OPEN) ws.send(data.slice());
+            for (const chunk of rewrite(data.slice())) sendToBridge(chunk);
         });
         const closeWS = () => {
             if (ws.readyState === WebSocket.CONNECTING || ws.readyState === WebSocket.OPEN) {
