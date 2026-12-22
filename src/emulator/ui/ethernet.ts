@@ -35,10 +35,17 @@ export class SharedMemoryEmulatorEthernet implements EmulatorEthernet {
     }
 
     receive(packet: Uint8Array): void {
-        const packetHeader = new Uint8Array(2);
-        new DataView(packetHeader.buffer).setUint16(0, packet.byteLength);
-        this.#receiveRingBuffer.push(packetHeader);
-        this.#receiveRingBuffer.push(packet);
+        // Push the length and the packet as one unit: the worker polls the
+        // buffer concurrently, and if it saw a length without its packet (or
+        // only part of a packet fit) it would misread all subsequent ones.
+        const frame = new Uint8Array(2 + packet.byteLength);
+        new DataView(frame.buffer).setUint16(0, packet.byteLength);
+        frame.set(packet, 2);
+        if (this.#receiveRingBuffer.available_write() < frame.byteLength) {
+            console.warn("Ethernet receive buffer full, dropping packet");
+            return;
+        }
+        this.#receiveRingBuffer.push(frame);
     }
 }
 
