@@ -132,6 +132,17 @@ test("leaves replies and other sessions alone", () => {
     assert.deepEqual(run(other, [transfer.subarray(0, 5), transfer.subarray(5)]), transfer);
 });
 
+test("forwards each chunk in one piece", () => {
+    // Servers read the 16-byte transfer handshake in one go: splitting it breaks downloads and
+    // the server banner.
+    const transfer = concat(enc.encode("HTXF"), Uint8Array.of(1, 2, 3, 4, 0, 0, 0, 0, 0, 2, 0, 0));
+    assert.deepEqual(createUserNameRewriter("Visitor")(transfer), [transfer]);
+
+    const session = createUserNameRewriter("Visitor")(concat(HANDSHAKE, login, chat));
+    assert.equal(session.length, 1);
+    assert.equal(dec.decode(parseStream(session[0]).txs[0].fields[102]), "Visitor");
+});
+
 test("passes a large non-login transaction through without waiting for all of it", () => {
     const rewriter = createUserNameRewriter("Visitor");
     const big = transaction(103, [field(101, "x".repeat(60000))], {id: 6});

@@ -113,7 +113,10 @@ export function createUserNameRewriter(userName) {
             offset += HEADER_SIZE + dataSize;
         }
         pending = pending.slice(offset);
-        return out;
+        // Forward everything that arrived together as one chunk: each becomes its own
+        // WebSocket message and TCP write, and servers may expect a whole request (such as the
+        // 16-byte "HTXF" file transfer handshake) in a single read.
+        return out.length > 1 ? [out.reduce(concat)] : out;
     };
 }
 
