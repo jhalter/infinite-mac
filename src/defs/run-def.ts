@@ -110,12 +110,13 @@ export function runDefFromUrl(urlString: string): RunDef | undefined {
 
     // LOCAL PATCH: this deployment serves exactly one thing — the Hotline
     // demo — so the bare origin IS the demo: "/" is the chromeless embed run
-    // of the golden Mac OS 8.1 image with Hotline networking. "name" (the
-    // Hotline user name the visitor chose) carries over.
+    // of the golden Mac OS 8.5 image with Hotline networking. (8.5 defaults to
+    // a Power Macintosh, which the PowerPC-only Hotline 1.8.5 client needs.)
+    // "name" (the Hotline user name the visitor chose) carries over.
     if (url.pathname === "/") {
         const name = url.searchParams.get("name");
         url = new URL(
-            "/embed?disk=Mac%20OS%208.1&hotline=true&infinite_hd=true&saved_hd=true",
+            "/embed?disk=Mac%20OS%208.5&hotline=true&infinite_hd=true&saved_hd=true",
             url
         );
         if (name) {
