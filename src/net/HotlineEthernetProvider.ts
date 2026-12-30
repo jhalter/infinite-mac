@@ -2,7 +2,10 @@ import {
     type EmulatorEthernetProvider,
     type EmulatorEthernetProviderDelegate,
 } from "@/emulator/ui/ui";
-import {sanitizeUserName} from "./tcp-bridge/hotline-user-name.mjs";
+import {
+    sanitizeUserIcon,
+    sanitizeUserName,
+} from "./tcp-bridge/hotline-user-name.mjs";
 import {createTcpBridgeNetwork} from "./tcp-bridge/tcp-bridge-network.mjs";
 
 /**
@@ -14,27 +17,34 @@ import {createTcpBridgeNetwork} from "./tcp-bridge/tcp-bridge-network.mjs";
  * DHCP, or manually: IP 192.168.86.100, mask 255.255.255.0, router and DNS
  * 192.168.86.1.
  *
- * Given a user name, Hotline logins use it in place of the name in the emulated
- * client's preferences.
+ * Hotline logins use the supplied user name and icon in place of the defaults
+ * in the emulated client's preferences.
  */
 export class HotlineEthernetProvider implements EmulatorEthernetProvider {
     #delegate?: EmulatorEthernetProviderDelegate;
     #macAddress?: string;
     #net: {handleGuestFrame: (frame: Uint8Array) => void};
     #userName?: string;
+    #userIcon?: number;
 
-    constructor(userName?: string | null) {
+    constructor(userName?: string | null, userIcon?: string | null) {
         this.#userName = sanitizeUserName(userName) || undefined;
+        this.#userIcon = sanitizeUserIcon(userIcon);
         this.#net = createTcpBridgeNetwork({
             sendToGuest: (frame: Uint8Array) => this.#delegate?.receive(frame),
             bridgeUrl: "wss://morphing.cloud/hotline-bridge/connect",
             log: (message: string) => console.log("[hotline]", message),
             userName: this.#userName,
+            userIcon: this.#userIcon,
         });
     }
 
     userName(): string | undefined {
         return this.#userName;
+    }
+
+    userIcon(): number | undefined {
+        return this.#userIcon;
     }
 
     description(): string {

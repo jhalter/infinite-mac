@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import test from "node:test";
-import {createUserNameRewriter, sanitizeUserName} from "./hotline-user-name.mjs";
+import {createUserNameRewriter, sanitizeUserIcon, sanitizeUserName} from "./hotline-user-name.mjs";
 
 const enc = new TextEncoder();
 const dec = new TextDecoder();
@@ -98,6 +98,33 @@ test("rewrites the name in Login and Agreed", () => {
     assert.deepEqual([...txs[0].fields[104]], [0, 128]);
     assert.equal(dec.decode(txs[1].fields[102]), "Visitor");
     assert.equal(dec.decode(txs[2].fields[101]), "hello");
+});
+
+test("keeps the selected icon and name independent of later client edits", () => {
+    const renamed = transaction(304, [field(102, "New"), field(104, [0, 128])]);
+    const changedIcon = transaction(304, [field(102, "Mac Guest"), field(104, [0, 150])]);
+    const stream = concat(HANDSHAKE, login, agreed, renamed, changedIcon);
+    const chunks = Array.from(stream, (byte) => Uint8Array.of(byte));
+    const {txs} = parseStream(run(createUserNameRewriter("Visitor", 414), chunks));
+    assert.deepEqual(txs.map(t => dec.decode(t.fields[102])), ["Visitor", "Visitor", "New", "Visitor"]);
+    assert.deepEqual(txs.map(t => [...t.fields[104]]), [[1, 158], [1, 158], [1, 158], [0, 150]]);
+});
+
+test("an icon-only override leaves names and non-Hotline traffic alone", () => {
+    const rewriter = createUserNameRewriter(undefined, 31337);
+    const {txs} = parseStream(run(rewriter, [HANDSHAKE, login, agreed]));
+    assert.equal(dec.decode(txs[0].fields[102]), "Mac Guest");
+    assert.deepEqual([...txs[1].fields[104]], [0x7a, 0x69]);
+    const transfer = concat(enc.encode("HTXF"), new Uint8Array(12), login);
+    assert.deepEqual(run(createUserNameRewriter(undefined, 414), [transfer]), transfer);
+});
+
+test("sanitizeUserIcon accepts positive decimal resource IDs", () => {
+    assert.equal(sanitizeUserIcon("414"), 414);
+    assert.equal(sanitizeUserIcon("31337"), 31337);
+    for (const value of [null, undefined, "", "0", "-1", "32768", "1.5", "2e3", "414x"]) {
+        assert.equal(sanitizeUserIcon(value), undefined);
+    }
 });
 
 test("handles a stream split at every byte", () => {

@@ -1,11 +1,10 @@
-// Swaps in a visitor-chosen user name while a classic Hotline client logs in, so the page can
-// ask for a name instead of making the visitor find the emulated client's preferences.
+// Swaps in a visitor-chosen name and icon while a classic Hotline client logs in.
 //
 // The rewriter watches the client-to-server half of a TCP connection. It only acts on a Hotline
 // session (the "TRTPHOTL" handshake); trackers, file transfers and anything else pass through
-// untouched. Within a session it rewrites the User Name field (102) of Login (107) and Agreed
-// (121), and of Set Client User Info (304) while the client is still sending its built-in
-// default name, so renaming yourself inside the client still works.
+// untouched. Within a session it rewrites User Name (102) and User Icon ID (104) in Login
+// (107) and Agreed (121). For Set Client User Info (304) only replace fields still carrying
+// their original values, so the visitor can change either preference in the client.
 
 const HANDSHAKE_SIZE = 12;
 const HOTLINE_MAGIC = "TRTPHOTL";
@@ -14,6 +13,7 @@ const TRAN_LOGIN = 107;
 const TRAN_AGREED = 121;
 const TRAN_SET_CLIENT_USER_INFO = 304;
 const FIELD_USER_NAME = 102;
+const FIELD_USER_ICON = 104;
 // Login transactions are tiny; anything bigger is not one we rewrite.
 const MAX_REWRITE_SIZE = 64 * 1024;
 
@@ -33,31 +33,47 @@ export function sanitizeUserName(name) {
 }
 
 /**
- * @param {string} userName - already sanitized, non-empty
+ * @param {unknown} icon
+ * @returns {number | undefined} a positive classic Mac resource ID
+ */
+export function sanitizeUserIcon(icon) {
+    if (typeof icon !== "string" || !/^[1-9]\d{0,4}$/.test(icon)) return undefined;
+    const id = Number(icon);
+    return id <= 32767 ? id : undefined;
+}
+
+/**
+ * @param {string} [userName] - already sanitized, non-empty
+ * @param {number} [userIcon] - sanitized icon resource ID
  * @returns {(chunk: Uint8Array) => Uint8Array[]} feed each client-to-server chunk in order;
  *          returns the bytes to forward, in order (possibly none while a transaction is
  *          incomplete).
  */
-export function createUserNameRewriter(userName) {
-    const replacement = new TextEncoder().encode(userName);
+export function createUserNameRewriter(userName, userIcon) {
+    const replacements = new Map();
+    if (userName) replacements.set(FIELD_USER_NAME, new TextEncoder().encode(userName));
+    if (userIcon) replacements.set(FIELD_USER_ICON, Uint8Array.of(userIcon >> 8, userIcon & 255));
+    const defaults = new Map();
     let pending = new Uint8Array(0);
     let state = "handshake"; // "handshake" | "session" | "passthrough"
     let passthroughLeft = 0; // body bytes of the current non-rewritten transaction
-    let clientDefaultName; // the name the client itself sent at login
 
     function rewriteTransaction(tx, type) {
         const fields = parseFields(tx.subarray(HEADER_SIZE));
-        const nameField = fields?.find((field) => field.id === FIELD_USER_NAME);
-        if (!nameField) return tx;
-        if (type === TRAN_SET_CLIENT_USER_INFO) {
-            if (!clientDefaultName || !bytesEqual(nameField.data, clientDefaultName)) {
-                return tx;
+        if (!fields) return tx;
+        let changed = false;
+        for (const [id, replacement] of replacements) {
+            const field = fields.find((field) => field.id === id);
+            if (!field) continue;
+            if (type === TRAN_SET_CLIENT_USER_INFO) {
+                if (!defaults.has(id) || !bytesEqual(field.data, defaults.get(id))) continue;
+            } else if (!defaults.has(id)) {
+                defaults.set(id, field.data.slice());
             }
-        } else if (clientDefaultName === undefined) {
-            clientDefaultName = nameField.data.slice();
+            field.data = replacement;
+            changed = true;
         }
-        nameField.data = replacement;
-        return buildTransaction(tx.subarray(0, HEADER_SIZE), fields);
+        return changed ? buildTransaction(tx.subarray(0, HEADER_SIZE), fields) : tx;
     }
 
     return function rewrite(chunk) {

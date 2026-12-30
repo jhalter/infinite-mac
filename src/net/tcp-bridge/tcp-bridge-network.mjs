@@ -36,8 +36,9 @@ export const DNS_POOL_PREFIX = [192, 168, 88];
  * @param {(msg: string) => void} [options.log]
  * @param {string} [options.userName] - sanitized name to log in to Hotline servers with, in
  *        place of the one in the emulated client's preferences.
+ * @param {number} [options.userIcon] - Hotline icon resource ID.
  */
-export function createTcpBridgeNetwork({sendToGuest, bridgeUrl, log = () => {}, userName}) {
+export function createTcpBridgeNetwork({sendToGuest, bridgeUrl, log = () => {}, userName, userIcon}) {
     // Dynamic DNS: hostname <-> assigned fake IP (dotted string).
     const hostToIp = new Map();
     const ipToHost = new Map();
@@ -102,7 +103,9 @@ export function createTcpBridgeNetwork({sendToGuest, bridgeUrl, log = () => {}, 
             else if (ws.readyState === WebSocket.OPEN) ws.send(chunk);
         };
         // The rewriter acts only on Hotline sessions and passes everything else through.
-        const rewrite = userName ? createUserNameRewriter(userName) : (chunk) => [chunk];
+        const rewrite = userName || userIcon
+            ? createUserNameRewriter(userName, userIcon)
+            : (chunk) => [chunk];
         conn.on("data", (data) => {
             for (const chunk of rewrite(data.slice())) sendToBridge(chunk);
         });

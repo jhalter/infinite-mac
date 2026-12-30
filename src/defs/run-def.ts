@@ -112,15 +112,18 @@ export function runDefFromUrl(urlString: string): RunDef | undefined {
     // demo — so the bare origin IS the demo: "/" is the chromeless embed run
     // of the golden Mac OS 8.5 image with Hotline networking. (8.5 defaults to
     // a Power Macintosh, which the PowerPC-only Hotline 1.8.5 client needs.)
-    // "name" (the Hotline user name the visitor chose) carries over.
+    // Carry over the visitor's Hotline name and icon.
     if (url.pathname === "/") {
-        const name = url.searchParams.get("name");
+        const params = url.searchParams;
         url = new URL(
             "/embed?disk=Mac%20OS%208.5&hotline=true&infinite_hd=true&saved_hd=true",
             url
         );
-        if (name) {
-            url.searchParams.set("name", name);
+        for (const key of ["name", "icon"]) {
+            const value = params.get(key);
+            if (value) {
+                url.searchParams.set(key, value);
+            }
         }
     }
 
@@ -242,7 +245,8 @@ export function runDefFromUrl(urlString: string): RunDef | undefined {
         ethernetProvider = new BroadcastChannelEthernetProvider();
     } else if (searchParams.get("hotline") === "true") {
         ethernetProvider = new HotlineEthernetProvider(
-            searchParams.get("name")
+            searchParams.get("name"),
+            searchParams.get("icon")
         );
     }
 
@@ -385,6 +389,10 @@ export function runDefToUrl(runDef: RunDef, toEmbed: boolean = false): string {
         const userName = ethernetProvider.userName();
         if (userName) {
             url.searchParams.set("name", userName);
+        }
+        const icon = ethernetProvider.userIcon();
+        if (icon !== undefined) {
+            url.searchParams.set("icon", String(icon));
         }
     }
     if (runDef.flags.customDate) {
